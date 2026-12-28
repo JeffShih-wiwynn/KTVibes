@@ -2,20 +2,35 @@
 // remote.js calls lyricsState() on every state update; the view fetches lines itself (broadcasts leave them out).
 import {$,el,api,clock,thumbnail,livePosition,REDUCED} from './shared.js';
 
-let state=null,send=null,lines=[],loaded='',frame=0,manual=0,lineEls=[],unitEls=[],shown=null,swiped=false,y=0,song='',second=-1;
+let state=null,send=null,lines=[],loaded='',frame=0,manual=0,lineEls=[],unitEls=[],rtEls=[],shown=null,swiped=false,y=0,song='',second=-1;
 const view=$('lyrics-view'),list=$('lv-lines'),scroller=$('lv-scroll'),positionEl=$('lv-position'),fillEl=$('lv-fill');
 const setY=v=>{const min=Math.min(0,scroller.clientHeight-list.scrollHeight);y=Math.max(min,Math.min(0,v));list.style.transform=`translateY(${y}px)`;scroller.classList.toggle('at-top',y>=-1);};
+const readings=(latin,hangul,jyutping,kana)=>{const rt=el('rt');rt.append(el('span',latin||'','latin'),el('span',jyutping||'','jyutping'),el('span',hangul||'','hangul'),el('span',kana||'','kana'));return rt;};
 
 const startOf=i=>lines[i]?.units?.[0]?.[1]??lines[i]?.t??Infinity;
 const endOf=i=>lines[i]?.units?.at(-1)?.[2]??startOf(i+1);
 
 function build(){
- lineEls=[];unitEls=[];shown=null;setY(0);
+ lineEls=[];unitEls=[];rtEls=[];shown=null;setY(0);
  if(!lines.length){const none=el('div',undefined,'lv-none');none.append(el('p','No lyrics'));if(state?.current)none.append(el('button','Find lyrics','lv-find'));list.replaceChildren(none);return;}  // remote.js opens the picker
  list.replaceChildren(...lines.map((line,i)=>{
-  const p=el('p',line.units?undefined:line.text||'♪');p.dir='auto';
-  unitEls[i]=(line.units||[]).map(([text])=>{const span=el('span',text,'w');p.append(span);return span;});
-  lineEls[i]=p;return p;
+  const p=el('p',line.units?undefined:line.text||'♪'),units=line.units||[],spans=[],rts=[];p.dir='auto';
+  for(let n=0;n<units.length;n++){
+   const [text,from,,latin,hangul,jyutping,kana,group]=units[n];
+   if(group!=null){
+    let end=n;while(units[end+1]?.[7]===group)end++;
+    const ruby=el('ruby',undefined,'kana-group'),rt=readings(latin,hangul,jyutping,kana),last=units[end][0],word=last.trimEnd();
+    for(let k=n;k<end;k++){const span=el('span',units[k][0],'w');spans.push(span);ruby.append(span);}
+    const lastSpan=el('span',word,'w');spans.push(lastSpan);ruby.append(lastSpan,rt);
+    rts.push([rt,from,units[end][2]]);p.append(ruby,last.slice(word.length));n=end;continue;
+   }
+   const span=el('span',undefined,'w');
+   if(latin||hangul||jyutping){
+    const word=text.trimEnd(),ruby=el('ruby',word);ruby.append(readings(latin,hangul,jyutping));span.append(ruby);p.append(span,text.slice(word.length));
+   }else{span.textContent=text;p.append(span);}
+   spans.push(span);
+  }
+  unitEls[i]=spans;rtEls[i]=rts;lineEls[i]=p;return p;
  }));
 }
 
@@ -29,6 +44,7 @@ async function load(){
 
 function header(){
  const c=state?.current;
+ view.dataset.guide=state?.guide||'off';
  $('lv-play').classList.toggle('playing',!!state?.playing);$('lv-play').setAttribute('aria-label',state?.playing?'Pause':'Play');
  if((c?.key||'')===song)return;song=c?.key||'';
  $('lv-title').textContent=c?.title||'Nothing playing';$('lv-artist').textContent=c?.artist||'';
@@ -58,6 +74,9 @@ function tick(){
    if(span.className!==cls)span.className=cls;
    if(cls==='w cur')span.style.setProperty('--f',`${Math.round((time-from)/Math.max(.05,to-from)*100)}%`);
   });
+  for(const [rt,from,to] of rtEls[i]||[]){
+   rt.style.setProperty('--f',`${Math.round(Math.max(0,Math.min(1,(time-from)/Math.max(.05,to-from)))*100)}%`);
+  }
  }
 }
 
