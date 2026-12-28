@@ -4,7 +4,7 @@ import {$,el,api,clock,thumbnail,livePosition,REDUCED} from './shared.js';
 
 let state=null,send=null,lines=[],loaded='',frame=0,manual=0,lineEls=[],unitEls=[],shown=null,swiped=false,y=0,song='',second=-1;
 const view=$('lyrics-view'),list=$('lv-lines'),scroller=$('lv-scroll'),positionEl=$('lv-position'),fillEl=$('lv-fill');
-const setY=v=>{y=Math.min(0,v);list.style.transform=`translateY(${y}px)`;};
+const setY=v=>{const min=Math.min(0,scroller.clientHeight-list.scrollHeight);y=Math.max(min,Math.min(0,v));list.style.transform=`translateY(${y}px)`;scroller.classList.toggle('at-top',y>=-1);};
 
 const startOf=i=>lines[i]?.units?.[0]?.[1]??lines[i]?.t??Infinity;
 const endOf=i=>lines[i]?.units?.at(-1)?.[2]??startOf(i+1);

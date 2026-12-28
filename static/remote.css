@@ -427,7 +427,8 @@ body:not([data-theme=classic]) #cheers .react{background:#232a1e}
 .lv-ib:hover{border-radius:16px}.lv-ib:active{border-radius:12px;transform:scale(.92)}
 .lv-ib svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.lv-ib svg.fill{fill:currentColor;stroke:none}
 .lv-scroll{position:relative;flex:1;overflow:hidden;touch-action:none;-webkit-mask-image:linear-gradient(transparent,#000 40px);mask-image:linear-gradient(transparent,#000 40px)}
-.lv-lines{padding:0 24px 50vh;font:700 30px/1.25 'DM Sans','Noto Sans KR','Noto Sans CJK SC',sans-serif;letter-spacing:-.02em;transition:transform .6s cubic-bezier(.3,.8,.3,1);will-change:transform}
+.lv-scroll.at-top{-webkit-mask-image:none;mask-image:none}
+.lv-lines{padding:8px 24px 50vh;font:700 30px/1.25 'DM Sans','Noto Sans KR','Noto Sans CJK SC',sans-serif;letter-spacing:-.02em;transition:transform .6s cubic-bezier(.3,.8,.3,1);will-change:transform}
 .lv-lines.dragging,.lv-lines.still{transition:none}
 .lv-lines p{margin:0 0 22px;color:#ffffff4d;cursor:pointer;transition:color .4s}  /* colour only: a size change would rewrap lines mid-song */
 .lv-lines p.past{color:#ffffff40}.lv-lines p.next{color:#ffffff73}.lv-lines p.now{color:#ffffff59}
