@@ -105,7 +105,7 @@ class State:
         if saved.get("current"):
             entries = [saved["current"], *entries]
         for entry in entries:
-            item = self.entry(entry["id"], entry["artist"], entry["title"])
+            item = self.entry(entry["id"], entry["artist"], entry["title"], entry.get("requester"))
             if entry is saved.get("current"):
                 item["resume"] = float(entry.get("position") or 0)
             self.upcoming.append(item)
@@ -114,7 +114,8 @@ class State:
     def save(self):
         if self.path is None:
             return
-        brief = lambda i: {"id": i["id"], "artist": i["artist"], "title": i["title"]}
+        brief = lambda i: {"id": i["id"], "artist": i["artist"], "title": i["title"],
+                           **({"requester": i["requester"]} if i.get("requester") else {})}
         data = {"current": self.current and {**brief(self.current), "position": self.position},
                 "upcoming": [brief(i) for i in self.upcoming if i["status"] != "error"], "played": self.played,
                 "theme": self.theme, "room_ends": self.room_ends, "video_download": self.video_download}
@@ -198,8 +199,8 @@ class State:
                     self.guide = "jyutping" if cantonese(candidate.get("lyrics") or []) and "jyutping" in modes else "latin"
 
     @staticmethod
-    def entry(video_id, artist, title):
-        return {"key": uuid.uuid4().hex, "id": video_id, "artist": artist, "title": title,
+    def entry(video_id, artist, title, requester=None):
+        return {"key": uuid.uuid4().hex, "id": video_id, "artist": artist, "title": title, "requester": requester,
                 "status": "queued", "lyrics": [], "duration": 0, "error": None}
 
     def remember_offset(self):
@@ -249,24 +250,26 @@ class State:
         item = self.waiting(video_id)
         return bool(item and item["status"] not in ("queued", "ready"))
 
-    async def add(self, video_id, artist, title, front=False, **details):
+    async def add(self, video_id, artist, title, front=False, requester=None, **details):
         """Queue a song at the end, or at the front to sing it next. `details` (a songbook number) go out with it."""
         if self.queued(video_id):
             raise ValueError("That song is already in the queue")
         if len(self.upcoming) >= QUEUE_LIMIT:
             raise ValueError("Queue is full")
-        item = {**self.entry(video_id, artist, title), **details}
+        item = {**self.entry(video_id, artist, title, requester), **details}
         self.upcoming.insert(0 if front else len(self.upcoming), item)
         self.wake.set()
         await self.broadcast()
         return item
 
-    async def add_next(self, video_id, artist, title, **details):
+    async def add_next(self, video_id, artist, title, requester=None, **details):
         """우선예약: sing a song next. One already waiting moves to the front rather than being queued twice;
         the song on stage is refused, as add() refuses it."""
         waiting = self.waiting(video_id)
         if waiting is None:
-            return await self.add(video_id, artist, title, front=True, **details)
+            return await self.add(video_id, artist, title, front=True, requester=requester, **details)
+        if requester is not None and not waiting.get("requester"):
+            waiting["requester"] = requester
         waiting.update(details)
         self.upcoming.remove(waiting)
         self.upcoming.insert(0, waiting)

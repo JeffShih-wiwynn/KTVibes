@@ -13,6 +13,7 @@ class APITests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
         from ktvibes import main
+        from ktvibes.identities import IdentityStore
         from ktvibes.queue import State
         self.main = main
         self.temp = tempfile.TemporaryDirectory()
@@ -20,6 +21,7 @@ class APITests(unittest.TestCase):
             await asyncio.Event().wait()
         self.patches = [patch.object(main, 'state', State()), patch.object(main, 'CACHE', Path(self.temp.name)),
                         patch.object(main.power.SleepInhibitor, 'run', idle_worker),
+                        patch.object(main, 'identities', IdentityStore(Path(self.temp.name) / 'identities.json')),
                         patch.object(main.worker, 'run', idle_worker)]
         for item in self.patches:
             item.start()
@@ -45,6 +47,63 @@ class APITests(unittest.TestCase):
         self.assertEqual(body['key'], 'k1')
         self.assertEqual(body['lyrics_rev'], 2)
         self.assertEqual(body['lines'][0]['units'][0][0], 'hi')
+
+    def test_identity_crud_validation_and_queue_snapshots(self):
+        from ktvibes.identities import AVATARS
+        listing = self.client.get('/api/identities')
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.json(), {'identities': [], 'avatars': list(AVATARS)})
+
+        # Invalid avatar and overlong name rejected.
+        self.assertEqual(self.client.post('/api/identities', json={'name': 'Mina', 'avatar': 'bad'}).status_code, 422)
+        self.assertEqual(self.client.post('/api/identities', json={'name': 'x' * 13, 'avatar': 'avatar-01'}).status_code, 422)
+        self.assertEqual(self.client.post('/api/identities', json={'name': '   ', 'avatar': 'avatar-01'}).status_code, 422)
+
+        created = self.client.post('/api/identities', json={'name': ' Mina ', 'avatar': 'avatar-03'})
+        self.assertEqual(created.status_code, 201)
+        identity = created.json()
+        self.assertEqual(identity['name'], 'Mina')
+        self.assertEqual(self.client.get('/api/identities').json()['identities'], [identity])
+
+        # Queueing attaches an immutable snapshot of the identity.
+        song = {'id': 'aaaaaaaaaaa', 'artist': 'A', 'title': 'Song', 'identity_id': identity['id']}
+        queued = self.client.post('/api/queue', json=song)
+        self.assertEqual(queued.status_code, 201)
+        self.assertEqual(queued.json()['requester'], {'id': identity['id'], 'name': 'Mina', 'avatar': 'avatar-03'})
+
+        # Updating/deleting the identity does not rewrite queued snapshots.
+        patched = self.client.patch(f"/api/identities/{identity['id']}", json={'name': 'Mina 2', 'avatar': 'avatar-04'})
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.json()['name'], 'Mina 2')
+        self.assertEqual(self.client.patch('/api/identities/missing', json={'name': 'X', 'avatar': 'avatar-01'}).status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/identities/{identity['id']}").status_code, 204)
+        self.assertEqual(self.client.delete(f"/api/identities/{identity['id']}").status_code, 404)
+        self.assertEqual(self.client.get('/api/state').json()['upcoming'][0]['requester']['name'], 'Mina')
+
+        # Backward compatibility: omitting identity_id or passing null/unknown yields Guest snapshot.
+        no_id = self.client.post('/api/queue', json={'id': 'bbbbbbbbbbb', 'artist': 'B', 'title': 'Song 2'})
+        self.assertEqual(no_id.status_code, 201)
+        self.assertEqual(no_id.json()['requester'], {'id': None, 'name': 'Guest', 'avatar': None})
+        guest_next = self.client.post('/api/queue/next', json={'id': 'ccccccccccc', 'artist': 'C', 'title': 'Song 3', 'identity_id': None})
+        self.assertEqual(guest_next.status_code, 200)
+        self.assertEqual(guest_next.json()['requester'], {'id': None, 'name': 'Guest', 'avatar': None})
+
+        # Moving an existing queued song to front preserves its original requester snapshot.
+        moved = self.client.post('/api/queue/next', json={'id': 'aaaaaaaaaaa', 'artist': 'A', 'title': 'Song', 'identity_id': None})
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual(moved.json()['requester']['name'], 'Mina')
+
+    def test_identity_order_is_persistent_and_rejects_stale_lists(self):
+        from ktvibes.identities import IdentityStore
+        one = self.client.post('/api/identities', json={'name': 'One', 'avatar': 'avatar-01'}).json()
+        two = self.client.post('/api/identities', json={'name': 'Two', 'avatar': 'avatar-02'}).json()
+        ids = [two['id'], one['id']]
+        response = self.client.put('/api/identities/order', json={'ids': ids})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([x['id'] for x in IdentityStore(Path(self.temp.name) / 'identities.json').items], ids)
+        for invalid in ([one['id']], [one['id'], one['id']], [one['id'], 'missing']):
+            self.assertEqual(self.client.put('/api/identities/order', json={'ids': invalid}).status_code, 409)
+        self.assertEqual([x['id'] for x in self.main.identities.items], ids)
 
     def test_update_pulls_only_a_clean_checkout(self):
         import subprocess

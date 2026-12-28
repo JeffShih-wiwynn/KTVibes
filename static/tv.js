@@ -1,6 +1,7 @@
 import {createScreenWakeLock} from './wake-lock.js';
 import {$,el,connect,api,clock,throttle,prepLabel,syncRanges,REDUCED,thumbnail,newSongs,GUIDE_BADGES,prepStatus} from './shared.js';
 import {createSectionFade} from './section-fade.js';
+import {renderRequester,requesterBadge} from './requester.js';
 const music=$('instrumental'),voice=$('vocals'),video=$('backdrop');
 video.muted=true;
 let sectionFade;
@@ -73,15 +74,17 @@ function render(next){
  $('on-deck').replaceChildren(...listed.slice(0,3).map(({item:i,n})=>{const artist=el('span');artist.append(i.status==='ready'?i.artist:el('em',prepStatus(i)));const text=el('div');text.append(el('b',i.title),artist);const row=el('li');row.append(el('i',String(n+1)),text);return row;}));
  if(listed.length>3)$('on-deck').append(el('li',`+${listed.length-3} more`,'more'));
  // Default shows only a one-line pill (what's next, and how many after it); Classic keeps the list.
- const first=listed[0]?.item;$('q-pill').replaceChildren(...first?[el('small','Next'),el('b',first.title),...listed.length>1?[el('span',`+${listed.length-1}`)]:[]]:[]);
+ const first=listed[0]?.item,pillRequester=el('span');if(first)renderRequester(pillRequester,first,true);
+ $('q-pill').replaceChildren(...first?[el('small','Next'),el('b',first.title),pillRequester,...listed.length>1?[el('span',`+${listed.length-1}`)]:[]]:[]);
  // An empty stage says "Pick a song." beside the big QR; an empty card would only repeat it. While a song is
  // being prepared the big QR steps aside, so the card stays as the way to join, even with nothing else queued.
  // Classic hides an idle card. Default keeps the pill's slot while a song plays, invisible when nothing is queued, so the QR under it never moves.
  $('top-queue').hidden=!state.current&&!prepping&&!listed.length;$('top-queue').classList.toggle('empty',!listed.length);
  // The two songs after the next one peek out from under its card between songs.
- [1,2].forEach(n=>{const item=queued[n-1],peek=$(`peek-${n}`),line=el('span');peek.hidden=!item;if(item){line.append(el('b',String(n+1)),item.title,el('small',item.artist));peek.replaceChildren(line);}});
+ [1,2].forEach(n=>{const item=queued[n-1],peek=$(`peek-${n}`),line=el('span');peek.hidden=!item;if(item){line.append(el('b',String(n+1)),item.title,el('small',item.artist));peek.replaceChildren(line,requesterBadge(item));}});
  showPrep(prepping);showBoard(state,queued);setAmbient(!state.current);
  $('now-card').hidden=!state.current;
+ for(const id of ['song-requester','card-requester','next-requester'])renderRequester($(id),state.current);
  // The idle screen already shows a large QR code (Default hides it while a song is being prepared).
  $('qr-mini').hidden=!state.current;$('corner-join').hidden=!state.current&&!prepping;
  $('tv-bottom').hidden=!state.current;
@@ -526,6 +529,7 @@ addEventListener('keydown',e=>{if(e.key==='g'||e.key==='G')send({action:'guide',
 // only as small status text in the Queue card, so it never covers the lyrics.
 function showPrep(item){
  $('idle-prep').hidden=!item;$('idle-hero').hidden=!!item;
+ renderRequester($('prep-requester'),item);
  if(!item)return;
  const {percent}=prepLabel(item);  // no percent while yt-dlp is still extracting
  $('idle-prep-step').textContent=prepStatus(item);$('idle-prep-title').textContent=item.title;

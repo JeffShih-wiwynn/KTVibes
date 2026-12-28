@@ -14,16 +14,20 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from .queue import State
+from .identities import AVATARS, IdentityStore
 from . import lyrics, power, songbook, stems, worker, youtube
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("KTVIBES_CACHE", ROOT / "cache"))
 PORT = int(os.environ.get("KTVIBES_PORT", 8765))
 state = State()
+identities = IdentityStore(CACHE / "identities.json")
 
 @asynccontextmanager
 async def lifespan(app):
     CACHE.mkdir(parents=True, exist_ok=True)
+    identities.path = CACHE / "identities.json"
+    identities.load()
     state.build = build()
     await asyncio.to_thread(songbook.backfill, CACHE, stems.prepared)  # caches from before the songbook
     state.restore(CACHE / "queue.json", seed=lambda: {id: meta["prepared"] for id, meta in prepared_songs().items()})
@@ -102,6 +106,7 @@ class Song(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
     artist: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=300)
+    identity_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("artist", "title")
     @classmethod
@@ -110,6 +115,47 @@ class Song(BaseModel):
         if not value:
             raise ValueError("Artist and title must not be blank")
         return value
+
+class IdentityBody(BaseModel):
+    name: str = Field(min_length=1, max_length=12)
+    avatar: str
+
+class IdentityOrder(BaseModel):
+    ids: list[str]
+
+@app.get("/api/identities")
+async def list_identities():
+    return {"identities": identities.items, "avatars": AVATARS}
+
+@app.post("/api/identities", status_code=201)
+async def create_identity(body: IdentityBody):
+    try:
+        return identities.create(body.name, body.avatar)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+@app.put("/api/identities/order")
+async def reorder_identities(body: IdentityOrder):
+    try:
+        return identities.reorder(body.ids)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.patch("/api/identities/{identity_id}")
+async def update_identity(identity_id: str, body: IdentityBody):
+    try:
+        return identities.update(identity_id, body.name, body.avatar)
+    except KeyError as exc:
+        raise HTTPException(404, "Identity not found") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+@app.delete("/api/identities/{identity_id}", status_code=204)
+async def delete_identity(identity_id: str):
+    try:
+        identities.delete(identity_id)
+    except KeyError as exc:
+        raise HTTPException(404, "Identity not found") from exc
 
 def prepared_songs() -> dict:
     """Cached songs with stems and confirmed details, by video id."""
@@ -269,7 +315,7 @@ async def delete_song(video_id: str):
 @app.post("/api/queue", status_code=201)
 async def enqueue(song: Song):
     try:
-        return await state.add(song.id, song.artist, song.title)
+        return await state.add(song.id, song.artist, song.title, requester=identities.snapshot(song.identity_id))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -277,7 +323,7 @@ async def enqueue(song: Song):
 async def enqueue_next(song: Song):
     """Sing a song next, from Search or Recent: queued at the front, or moved there if it is already waiting."""
     try:
-        return await state.add_next(song.id, song.artist, song.title)
+        return await state.add_next(song.id, song.artist, song.title, requester=identities.snapshot(song.identity_id))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

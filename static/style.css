@@ -248,3 +248,20 @@ body:has(#enable:not([hidden])) #tv-bottom{visibility:hidden}@media (max-height:
 /* When the bar tucks away after 3s still, the remote and fullscreen buttons go with it (this outranks the 0.75 above). */
 .tv:not([data-theme=classic]).still .open-remote{opacity:0;pointer-events:none}
 .tv:not([data-theme=classic]) .peek small{margin-left:.8em;font-size:.85em;font-weight:500;color:#ffffff99}
+/* Default-theme requester snapshots. */
+.tv:not([data-theme=classic]) #now-card:not([hidden]){align-items:center}
+#song-requester{flex:none;max-width:180px;margin-left:4px;color:#fffc;font-size:clamp(12px,.95vw,15px)}
+#song-requester img{width:22px;height:22px}
+#q-pill .song-requester{margin-left:2px}
+#q-pill .song-requester img{width:20px;height:20px}
+#next-requester{display:flex;margin-top:12px;color:#fffc;font-size:clamp(13px,1.1vw,20px)}
+#next-requester img{width:28px;height:28px}
+.peek{gap:12px}.peek>span:first-child{flex:1;min-width:0}
+.peek .song-requester{max-width:30%;flex-shrink:0;color:inherit;font-size:12px}
+.peek .song-requester img{width:18px;height:18px}
+#card-requester{order:3;justify-content:center;margin-top:16px;max-width:min(480px,70vw);color:#fffc;font-size:clamp(14px,1.4vw,24px);opacity:0;transition:opacity .4s ease .4s}
+body.intro #card-requester{opacity:1}#card-requester img{width:32px;height:32px}
+.tv:not([data-theme=classic]) #prep-requester{order:3;display:flex;justify-content:center;max-width:100%;margin:12px auto 0;color:#fffc;font-size:18px}
+#prep-requester img{width:26px;height:26px}
+@media(max-width:520px){#song-requester{max-width:30vw;font-size:11px}#song-requester img{width:18px;height:18px}.peek{gap:6px}.peek .song-requester{max-width:35%;font-size:10px}.peek .song-requester img{width:16px;height:16px}#next-requester{font-size:12px}}
+@media(prefers-reduced-motion:reduce){#card-requester{transition:none}}
